@@ -14,7 +14,9 @@
 			SecRuleEngine __RULE_ENGINE__
 		`
 	}
-	reverse_proxy 127.0.0.1:__APP_PORT__
+	reverse_proxy 127.0.0.1:__APP_PORT__ {
+		header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+	}
 	log {
 		output stdout
 	}
