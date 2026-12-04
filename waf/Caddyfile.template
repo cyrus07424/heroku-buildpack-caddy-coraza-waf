@@ -1,0 +1,21 @@
+{
+	order coraza_waf first
+	auto_https off
+	admin off
+}
+
+:__PORT__ {
+	coraza_waf {
+		load_owasp_crs
+		directives `
+			Include @coraza.conf-recommended
+			Include @crs-setup.conf.example
+			Include @owasp_crs/*.conf
+			SecRuleEngine __RULE_ENGINE__
+		`
+	}
+	reverse_proxy 127.0.0.1:__APP_PORT__
+	log {
+		output stdout
+	}
+}

@@ -1,0 +1,4 @@
+#!/bin/bash
+# This buildpack is applied explicitly by URL, so it always matches.
+echo "Caddy Coraza WAF"
+exit 0

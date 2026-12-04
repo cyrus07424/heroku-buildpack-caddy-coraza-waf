@@ -1,0 +1,30 @@
+#!/bin/bash
+# waf-start: run the app behind Caddy+Coraza in the same dyno.
+# Usage (Procfile): web: waf/bin/waf-start <app start command...>
+# The app command must listen on $WAF_APP_PORT (default 9000), NOT on $PORT.
+# Caddy listens on $PORT (set by Heroku) and reverse-proxies to the app.
+set -u
+APP_PORT="${WAF_APP_PORT:-9000}"
+RULE_ENGINE="${WAF_RULE_ENGINE:-DetectionOnly}"
+cd "$(dirname "$0")/.."   # -> $BUILD_DIR/waf  (app root is parent of waf/)
+cd ..
+APP_ROOT="$(pwd)"
+export WAF_APP_PORT="$APP_PORT"
+# Render the Caddyfile from the template
+sed -e "s/__PORT__/${PORT}/g" \
+    -e "s/__APP_PORT__/${APP_PORT}/g" \
+    -e "s/__RULE_ENGINE__/${RULE_ENGINE}/g" \
+    "$APP_ROOT/waf/Caddyfile.template" > "$APP_ROOT/waf/Caddyfile"
+echo "[waf-start] rule engine: $RULE_ENGINE, caddy port: $PORT, app port: $APP_PORT"
+echo "[waf-start] starting app: $*"
+"$@" &
+APP_PID=$!
+echo "[waf-start] starting caddy (pid follows)"
+"$APP_ROOT/waf/bin/caddy" run --config "$APP_ROOT/waf/Caddyfile" --adapter caddyfile &
+CADDY_PID=$!
+# Exit when either process exits, so Heroku restarts the dyno.
+wait -n "$APP_PID" "$CADDY_PID"
+EXIT_CODE=$?
+echo "[waf-start] a process exited with $EXIT_CODE, shutting down"
+kill "$APP_PID" "$CADDY_PID" 2>/dev/null || true
+exit "$EXIT_CODE"

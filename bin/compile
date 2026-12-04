@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+BUILD_DIR="$1"
+BP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+echo "-----> Installing Caddy + Coraza WAF"
+mkdir -p "$BUILD_DIR/waf/bin"
+tar -xzf "$BP_DIR/waf/caddy.tar.gz" -C "$BUILD_DIR/waf/bin"
+chmod +x "$BUILD_DIR/waf/bin/caddy"
+cp "$BP_DIR/waf/waf-start" "$BUILD_DIR/waf/bin/waf-start"
+chmod +x "$BUILD_DIR/waf/bin/waf-start"
+# App can override the WAF config by placing waf/Caddyfile.template in its repo.
+if [ ! -f "$BUILD_DIR/waf/Caddyfile.template" ]; then
+  cp "$BP_DIR/waf/Caddyfile.template" "$BUILD_DIR/waf/Caddyfile.template"
+fi
+"$BUILD_DIR/waf/bin/caddy" version
+echo "-----> Caddy + Coraza WAF installed"
