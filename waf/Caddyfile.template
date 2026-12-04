@@ -2,16 +2,25 @@
 	order coraza_waf first
 	auto_https off
 	admin off
+	servers {
+		trusted_proxies static private_ranges
+	}
 }
 
 :__PORT__ {
+
 	coraza_waf {
 		load_owasp_crs
 		directives `
 			Include @coraza.conf-recommended
 			Include @crs-setup.conf.example
+			SecAction "id:900000,phase:1,pass,nolog,setvar:tx.paranoia_level=__PARANOIA_LEVEL__"
+			SecAction "id:900001,phase:1,pass,nolog,setvar:tx.blocking_paranoia_level=__PARANOIA_LEVEL__"
+__INCLUDE_BEFORE__
 			Include @owasp_crs/*.conf
+__INCLUDE_AFTER__
 			SecRuleEngine __RULE_ENGINE__
+__AUDIT_DIRECTIVES__
 		`
 	}
 	reverse_proxy 127.0.0.1:__APP_PORT__ {

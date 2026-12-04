@@ -3,12 +3,19 @@ set -euo pipefail
 BUILD_DIR="$1"
 BP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 echo "-----> Installing Caddy + Coraza WAF"
+if [ -f "$BP_DIR/waf/caddy.tar.gz.sha256" ]; then
+  (cd "$BP_DIR/waf" && sha256sum -c caddy.tar.gz.sha256) || { echo "ERROR: caddy.tar.gz checksum mismatch"; exit 1; }
+fi
 mkdir -p "$BUILD_DIR/waf/bin"
 tar -xzf "$BP_DIR/waf/caddy.tar.gz" -C "$BUILD_DIR/waf/bin"
 chmod +x "$BUILD_DIR/waf/bin/caddy"
 cp "$BP_DIR/waf/waf-start" "$BUILD_DIR/waf/bin/waf-start"
 chmod +x "$BUILD_DIR/waf/bin/waf-start"
-# App can override the WAF config by placing waf/Caddyfile.template in its repo.
+# App can add extra rules as waf/rules/before.conf and waf/rules/after.conf,
+# and can override the whole WAF config via waf/Caddyfile.template.
+for f in "$BUILD_DIR/waf/rules/before.conf" "$BUILD_DIR/waf/rules/after.conf"; do
+  if [ -f "$f" ]; then echo "-----> Found app-provided WAF rules: ${f#$BUILD_DIR/}"; fi
+done
 if [ ! -f "$BUILD_DIR/waf/Caddyfile.template" ]; then
   cp "$BP_DIR/waf/Caddyfile.template" "$BUILD_DIR/waf/Caddyfile.template"
 fi

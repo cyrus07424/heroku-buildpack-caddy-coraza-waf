@@ -3,25 +3,63 @@
 # Usage (Procfile): web: waf/bin/waf-start <app start command...>
 # The app command must listen on $WAF_APP_PORT (default 9000), NOT on $PORT.
 # Caddy listens on $PORT (set by Heroku) and reverse-proxies to the app.
+#
+# Env vars:
+#   WAF_RULE_ENGINE     DetectionOnly (default) | On | Off
+#   WAF_PARANOIA_LEVEL  CRS paranoia level 1-4 (default 1)
+#   WAF_APP_PORT        internal app port (default 9000)
+#   WAF_AUDIT_LOG       On (default) | Off  - Coraza audit log to stdout
+# App-provided files:
+#   waf/rules/before.conf  extra directives included before the CRS rules
+#                          (e.g. REQUEST-900 style exclusion rules)
+#   waf/rules/after.conf   extra directives included after the CRS rules
 set -u
 APP_PORT="${WAF_APP_PORT:-9000}"
 RULE_ENGINE="${WAF_RULE_ENGINE:-DetectionOnly}"
-cd "$(dirname "$0")/.."   # -> $BUILD_DIR/waf  (app root is parent of waf/)
-cd ..
-APP_ROOT="$(pwd)"
+PARANOIA_LEVEL="${WAF_PARANOIA_LEVEL:-1}"
+AUDIT_LOG="${WAF_AUDIT_LOG:-On}"
+case "$PARANOIA_LEVEL" in
+  1|2|3|4) ;;
+  *) echo "[waf-start] invalid WAF_PARANOIA_LEVEL=$PARANOIA_LEVEL, falling back to 1"; PARANOIA_LEVEL=1 ;;
+esac
+APP_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export WAF_APP_PORT="$APP_PORT"
-# Render the Caddyfile from the template
+RENDERED="$APP_ROOT/waf/Caddyfile"
 sed -e "s/__PORT__/${PORT}/g" \
     -e "s/__APP_PORT__/${APP_PORT}/g" \
     -e "s/__RULE_ENGINE__/${RULE_ENGINE}/g" \
-    "$APP_ROOT/waf/Caddyfile.template" > "$APP_ROOT/waf/Caddyfile"
-echo "[waf-start] rule engine: $RULE_ENGINE, caddy port: $PORT, app port: $APP_PORT"
+    -e "s/__PARANOIA_LEVEL__/${PARANOIA_LEVEL}/g" \
+    "$APP_ROOT/waf/Caddyfile.template" > "$RENDERED"
+# Optional app-provided rule files
+for pair in "before:__INCLUDE_BEFORE__" "after:__INCLUDE_AFTER__"; do
+  name="${pair%%:*}"; marker="${pair##*:}"
+  if [ -f "$APP_ROOT/waf/rules/${name}.conf" ]; then
+    sed -i "s|${marker}|Include ${APP_ROOT}/waf/rules/${name}.conf|" "$RENDERED"
+    echo "[waf-start] including app rules: waf/rules/${name}.conf"
+  else
+    sed -i "/${marker}/d" "$RENDERED"
+  fi
+done
+# Audit log directives
+if [ "$AUDIT_LOG" != "Off" ]; then
+  AUDIT='SecAuditEngine RelevantOnly\n\t\t\tSecAuditLogParts ABCFHZ\n\t\t\tSecAuditLog /dev/stdout'
+  sed -i "s|__AUDIT_DIRECTIVES__|${AUDIT}|" "$RENDERED"
+else
+  sed -i "/__AUDIT_DIRECTIVES__/d" "$RENDERED"
+fi
+echo "[waf-start] rule engine: $RULE_ENGINE, paranoia level: $PARANOIA_LEVEL, audit log: $AUDIT_LOG, caddy port: $PORT, app port: $APP_PORT"
 echo "[waf-start] starting app: $*"
 "$@" &
 APP_PID=$!
-echo "[waf-start] starting caddy (pid follows)"
-"$APP_ROOT/waf/bin/caddy" run --config "$APP_ROOT/waf/Caddyfile" --adapter caddyfile &
+"$APP_ROOT/waf/bin/caddy" run --config "$RENDERED" --adapter caddyfile &
 CADDY_PID=$!
+shutdown() {
+  echo "[waf-start] signal received, stopping app ($APP_PID) and caddy ($CADDY_PID)"
+  kill -TERM "$APP_PID" "$CADDY_PID" 2>/dev/null
+  wait "$APP_PID" "$CADDY_PID" 2>/dev/null
+  exit 0
+}
+trap shutdown TERM INT
 # Exit when either process exits, so Heroku restarts the dyno.
 wait -n "$APP_PID" "$CADDY_PID"
 EXIT_CODE=$?
